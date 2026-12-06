@@ -84,6 +84,21 @@ class ClaudeCodeError(RuntimeError):
     pass
 
 
+class ClaudeLoginError(ClaudeCodeError):
+    """Signed out or the session expired: every further call fails the same
+    way, so callers stop instead of working through their batches."""
+
+
+# `claude auth status` still says loggedIn when the session has expired; only
+# a real call finds out, and it answers with one of these.
+LOGIN_MARKERS = ("not logged in", "session expired", "failed to authenticate")
+
+
+def _is_login_error(msg: str) -> bool:
+    low = msg.lower()
+    return any(m in low for m in LOGIN_MARKERS)
+
+
 def find_claude(cfg: Config) -> str | None:
     """Locate the `claude` executable.
 
@@ -159,6 +174,24 @@ def _invoke(args: list[str], stdin: str, timeout: float) -> str:
     if proc.returncode != 0 and not proc.stdout.strip():
         raise ClaudeCodeError(f"claude exited {proc.returncode}: {proc.stderr.strip()[:400]}")
     return proc.stdout
+
+
+def live_check(cfg: Config) -> tuple[bool, str]:
+    """One minimal real call, the only way to see an expired session.
+    Costs a few tokens of the Claude plan, so `radar doctor` makes it only
+    with --live."""
+    exe = find_claude(cfg)
+    if not exe:
+        return False, "Claude Code not found"
+    args = [exe, "-p", "--output-format", "json", "--tools", "",
+            "--strict-mcp-config", "--no-session-persistence"]
+    try:
+        raw = json.loads(_invoke(args, "Reply with the single word: ok", 120))
+    except (ValueError, subprocess.TimeoutExpired, ClaudeCodeError) as exc:
+        return False, str(exc)[:200]
+    if raw.get("is_error"):
+        return False, str(raw.get("result") or "unknown error")[:200]
+    return True, "answered"
 
 
 def auth_status(cfg: Config) -> dict:
@@ -258,8 +291,8 @@ def run_claude(cfg: Config, exe: str, system: str, prompt: str,
             continue
         if raw.get("is_error"):
             msg = str(raw.get("result") or raw.get("terminal_reason") or "unknown error")
-            if "not logged in" in msg.lower():
-                raise ClaudeCodeError(f"{msg} -- run `claude` and /login once")
+            if _is_login_error(msg):
+                raise ClaudeLoginError(f"{msg} -- run `claude`, then /login")
             last = ClaudeCodeError(msg)
             if _is_transient(msg) and waits:
                 # Waiting does not use up a real attempt: these clear on their own.
@@ -374,6 +407,8 @@ def make_cards(cfg: Config, store: Store, limit: int | None = None) -> int:
                   + "\n\n---\n\n".join(_item_context(store, r) for r in batch))
         try:
             return batch, run_claude(cfg, exe, system, prompt, CardBatch)
+        except ClaudeLoginError:
+            raise
         except ClaudeCodeError as exc:
             log.warning("card batch failed (%s...): %s", batch[0]["title"][:40], exc)
             return batch, None

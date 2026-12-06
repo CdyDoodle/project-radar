@@ -260,3 +260,48 @@ def test_card_penalties_reach_the_score(store, cfg, monkeypatch):
     assert pens["low_substance"] == -2.0 and pens["shallow"] == -0.8
     ok = json.loads(store.get("gh:a/infer")["breakdown"])["penalties"]
     assert "low_substance" not in ok and "shallow" not in ok
+
+
+EXPIRED = json.dumps({"is_error": True, "result":
+                      "Failed to authenticate: OAuth session expired and could not be refreshed"})
+
+
+def _expired(calls):
+    def invoke(args, stdin, timeout):
+        if args[1:3] == ["auth", "status"]:          # stored credentials still look fine
+            return json.dumps({"loggedIn": True, "authMethod": "claude.ai"})
+        calls.append(args)
+        return EXPIRED
+    return invoke
+
+
+def test_an_expired_session_stops_the_card_pass_at_once(store, cfg, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ideate, "_invoke", _expired(calls))
+    monkeypatch.setattr(ideate, "find_claude", lambda cfg: "claude")
+    monkeypatch.setattr(ideate, "_sleep", lambda s: pytest.fail("must not wait out a login error"))
+    cfg.raw["cards"]["per_call"] = 1
+    seed(store, cfg)
+    with pytest.raises(ideate.ClaudeLoginError, match="/login"):
+        ideate.make_cards(cfg, store)
+    assert len(calls) == 1                          # first batch only, no retries
+
+
+def test_an_expired_session_stops_translation(store, cfg, monkeypatch):
+    from radar import translate
+    calls = []
+    monkeypatch.setattr(ideate, "_invoke", _expired(calls))
+    monkeypatch.setattr(ideate, "find_claude", lambda cfg: "claude")
+    cfg.raw["translate"]["per_call"] = 1
+    with pytest.raises(ideate.ClaudeLoginError):
+        translate.translate_missing(cfg, store, texts=["a", "b", "c"])
+    assert len(calls) == 1
+
+
+def test_live_check_sees_what_auth_status_cannot(cfg, monkeypatch):
+    monkeypatch.setattr(ideate, "find_claude", lambda cfg: "claude")
+    monkeypatch.setattr(ideate, "_invoke", _expired([]))
+    ok, msg = ideate.live_check(cfg)
+    assert not ok and "session expired" in msg
+    monkeypatch.setattr(ideate, "_invoke", lambda a, s, t: json.dumps({"is_error": False, "result": "ok"}))
+    assert ideate.live_check(cfg) == (True, "answered")

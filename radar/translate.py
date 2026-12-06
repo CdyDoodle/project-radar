@@ -104,7 +104,7 @@ def missing(cfg: Config, store: Store) -> list[str]:
 def translate_missing(cfg: Config, store: Store, texts: list[str] | None = None,
                       progress=None) -> dict:
     """Translate what the page needs and store it. Returns counts."""
-    from radar.ideate import ClaudeCodeError, require_login, run_claude
+    from radar.ideate import ClaudeCodeError, ClaudeLoginError, require_login, run_claude
 
     texts = missing(cfg, store) if texts is None else texts
     if not texts:
@@ -120,6 +120,8 @@ def translate_missing(cfg: Config, store: Store, texts: list[str] | None = None,
             f"[{i}] {' '.join(t.split())}" for i, t in ids.items())
         try:
             out = run_claude(cfg, exe, SYSTEM, prompt, Batch, effort=effort)
+        except ClaudeLoginError:
+            raise
         except ClaudeCodeError as exc:
             log.warning("translation batch failed: %s", exc)
             return []

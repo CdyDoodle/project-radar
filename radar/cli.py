@@ -541,8 +541,17 @@ def cmd_doctor(args) -> int:
     elif not st.get("loggedIn"):
         console.print(f"claude     [yellow]not logged in -- run `claude`, then /login[/]\n"
                       f"           {st['path']}")
+    elif getattr(args, "live", False):
+        ok, msg = ideate.live_check(cfg)
+        if ok:
+            console.print(f"claude     [green]logged in, answered a test call[/]\n"
+                          f"           {st['path']}")
+        else:
+            console.print(f"claude     [red]login does not work: {msg}[/]\n"
+                          f"           run `claude`, then /login\n           {st['path']}")
     else:
-        console.print(f"claude     [green]logged in[/] ({st.get('authMethod', '?')})\n"
+        console.print(f"claude     [green]logged in[/] ({st.get('authMethod', '?')}; stored "
+                      f"credentials only -- `radar doctor --live` makes a test call)\n"
                       f"           {st['path']}")
     if os.environ.get("ANTHROPIC_API_KEY"):
         console.print("           [dim]ANTHROPIC_API_KEY is set; radar withholds it from "
@@ -682,6 +691,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_watch)
 
     s = sub.add_parser("doctor", help="check config, credentials and rate limits")
+    s.add_argument("--live", action="store_true",
+                   help="make one tiny Claude Code call: the only way to see an expired login")
     s.set_defaults(fn=cmd_doctor)
     return p
 
