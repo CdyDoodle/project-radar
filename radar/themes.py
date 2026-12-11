@@ -28,6 +28,7 @@ Three rules, each learned by auditing what the patterns actually caught:
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 THEME_PATTERNS: dict[str, str] = {
     # AI products: the kinds of thing an independent developer ships. These
@@ -226,7 +227,13 @@ THEME_PATTERNS: dict[str, str] = {
                      r"\bfbi\b|(google|apple|meta|amazon) .{0,14}(sued|fined|blocks?|removes?)",
 }
 
-_COMPILED = {k: re.compile(v, re.I) for k, v in THEME_PATTERNS.items()}
+# Matched against lowercased text instead of compiling with re.I: the same
+# answers in about half the time, which matters once radar.trends classifies
+# every item of the last few runs.
+_UPPERCASE = [name for name, rx in THEME_PATTERNS.items() if rx != rx.lower()]
+if _UPPERCASE:
+    raise ValueError("theme pattern(s) must be lowercase: " + ", ".join(_UPPERCASE))
+_COMPILED = {k: re.compile(v) for k, v in THEME_PATTERNS.items()}
 
 # A trailing "|" leaves an empty alternative, which matches the empty string and
 # silently tags every item in the corpus. Editing these patterns is exactly the
@@ -244,8 +251,13 @@ DISCUSSION = "discussion"
 ALL_THEMES = sorted(list(THEME_PATTERNS) + [DISCUSSION])
 
 
+@lru_cache(maxsize=32768)
+def _classify(text: str) -> frozenset[str]:
+    return frozenset(name for name, rx in _COMPILED.items() if rx.search(text))
+
+
 def classify(text: str) -> set[str]:
-    return {name for name, rx in _COMPILED.items() if rx.search(text or "")}
+    return set(_classify((text or "").lower()))
 
 
 def of_item(item) -> set[str]:

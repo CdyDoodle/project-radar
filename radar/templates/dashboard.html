@@ -17,6 +17,7 @@ __CSS__
   <div class="tabs" role="tablist">
     <button class="tab" data-go="overview" role="tab"><span data-en="Overview" data-zh="概览"></span></button>
     <button class="tab" data-go="feed" role="tab"><span data-en="Signal" data-zh="信号"></span><span class="n">{{ feed_n }}</span></button>
+    {% if has_trends %}<button class="tab" data-go="trends" role="tab"><span data-en="Shifts" data-zh="风向"></span></button>{% endif %}
     {% if tracks %}<button class="tab" data-go="tracks" role="tab"><span data-en="Your projects" data-zh="你的项目"></span><span class="n {{ 'hot' if new_hits else '' }}">{{ new_hits if new_hits else tracks|length }}</span></button>{% endif %}
   </div>
   <div class="tools">
@@ -58,6 +59,22 @@ __CSS__
     </div>
   </div>
 
+  {% if observations %}
+  <div class="sub" id="obs"><h3 data-en="This run, in short" data-zh="本期观察"></h3></div>
+  <p class="sub-note" data-en="Claude read this run's new items and wrote down what they add up to. Every point links to the items it rests on."
+     data-zh="Claude 读完本期新增的条目后写下的归纳。每一条都附上它所依据的项目，可以点开核对。"></p>
+  <div class="obs">
+  {% for o in observations %}
+    <article class="ob card">
+      <span class="ob-n">{{ loop.index }}</span>
+      <h4>{{ T(o.headline) }}</h4>
+      <p>{{ T(o.detail) }}</p>
+      <div class="refs">{% for r in o.refs %}<a href="{{ r.url }}" title="{{ r.title }}">{{ TT(r.title, r.key) }}</a>{% endfor %}</div>
+    </article>
+  {% endfor %}
+  </div>
+  {% endif %}
+
   {% if highlights %}
   <div class="sub" id="hl"><h3 data-en="Worth a look" data-zh="值得一看"></h3></div>
   <div class="lanes">
@@ -83,9 +100,11 @@ __CSS__
   </div>
   {% endif %}
 
-  <div class="jump one">
+  <div class="jump{{ '' if has_trends else ' one' }}">
     <a class="card" href="#feed" data-go="feed"><div><b data-en="{{ feed_n }} ranked signals" data-zh="{{ feed_n }} 条排名信号"></b>
       <span data-en="every item, filterable by theme, source and language" data-zh="全部条目，可按主题、来源和语言筛选"></span></div><span class="arrow">&rarr;</span></a>
+    {% if has_trends %}<a class="card" href="#trends" data-go="trends"><div><b data-en="What is shifting" data-zh="风向"></b>
+      <span data-en="new words, which themes are growing, people who keep showing up" data-zh="新冒出来的词、哪些主题在变多、反复上榜的人"></span></div><span class="arrow">&rarr;</span></a>{% endif %}
   </div>
 </section>
 
@@ -158,6 +177,12 @@ __CSS__
       <span class="acts"><button class="act" data-cmd="save" data-en="save" data-zh="保存"></button><button class="act" data-cmd="dismiss" data-en="dismiss" data-zh="忽略"></button>{% if api %}<button class="act" data-cmd="note" data-en="note" data-zh="备注"></button>{% endif %}</span>
       {% if r.badges %}<span class="badges">{% for b in r.badges %}<span class="bdg {{ b.cls }}" data-en="{{ b.en }}" data-zh="{{ b.zh }}"></span>{% endfor %}</span>{% endif %}
       <span class="desc">{{ T(r.summary[:190]) }}</span>
+      {% if r.card %}<details class="read"><summary><span data-en="What Claude read" data-zh="AI 读后记"></span>{% if r.card.depth %}<span class="depth" title="1–5"><span data-en="depth" data-zh="技术深度"></span> {{ r.card.depth }}/5</span>{% endif %}{% if r.card.thin %}<span class="thin" data-en="thin" data-zh="内容单薄"></span>{% endif %}</summary>
+        <div class="read-b">
+          <p>{{ T(r.card.what) }}</p>
+          {% if r.card.depth_reason %}<p><b data-en="How deep" data-zh="深度依据"></b>{{ T(r.card.depth_reason) }}</p>{% endif %}
+          {% if r.card.open %}<p><b data-en="Unproven or missing" data-zh="尚未证实或缺失"></b>{{ T(r.card.open) }}</p>{% endif %}
+        </div></details>{% endif %}
       {% if r.status == 'saved' %}<span class="tag sv" data-en="saved" data-zh="已保存"></span>{% endif %}
       {% if r.note %}<span class="note">{{ r.note }}</span>{% endif %}
       <span class="tag ax" data-en="{{ r.axis_label.en }}" data-zh="{{ r.axis_label.zh }}"></span>
@@ -172,6 +197,71 @@ __CSS__
   </tbody></table>
   <div class="empty" id="empty" hidden data-en="Nothing matches those filters." data-zh="没有符合筛选条件的条目。"></div></div>
 </section>
+
+<!-- ============================ trends ============================ -->
+{% if has_trends %}
+<section class="view" id="view-trends" hidden>
+  <div class="section-head"><div>
+    <div class="eyebrow" data-en="Across items" data-zh="跨条目来看"></div>
+    <h2 data-en="What is shifting" data-zh="风向"></h2>
+    <p data-en="Counted from what radar collected, compared with earlier runs. {{ trends.new }} items were first seen this run. These are counts, not forecasts."
+       data-zh="全部由 radar 收集到的条目统计而来，并与之前几次运行对比。本期首次出现 {{ trends.new }} 条。这些是计数，不是预测。"></p>
+  </div></div>
+
+  {% if trends.terms %}
+  <div class="sub"><h3 data-en="New words" data-zh="新冒出来的词"></h3></div>
+  <p class="sub-note" data-en="Tags that several unrelated authors used this run and almost nobody used before. Tags that travel together share a line."
+     data-zh="本期有多位互不相关的作者用上、此前几乎没人用的标签。总是一起出现的标签合并成一行。"></p>
+  <div class="terms card">
+  {% for c in trends.terms %}
+    <div class="term">
+      <div class="term-h">{% for t in c.terms %}<b>{{ t }}</b>{% endfor %}
+        <span class="term-n" data-en="{{ c.n }} this run · {{ c.before }} before" data-zh="本期 {{ c.n }} 个 · 此前 {{ c.before }} 个"></span></div>
+      <div class="refs">{% for e in c.examples %}<a href="{{ e.url }}" title="{{ e.title }}">{{ TT(e.title, e.key) }}</a>{% endfor %}</div>
+    </div>
+  {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if trends.themes %}
+  <div class="sub"><h3 data-en="What the new items are about" data-zh="本期新增都在做什么"></h3></div>
+  <p class="sub-note" data-en="Each theme's share of newly seen items, for the last {{ trends.runs|length }} runs ({{ trends.runs|join(' → ') }}). Only GitHub trending, Hacker News, Lobsters and Hugging Face papers are counted, because the other sources follow the topics in config.toml and would only echo it."
+     data-zh="每个主题在新出现条目里所占的份额，最近 {{ trends.runs|length }} 次运行（{{ trends.runs|join(' → ') }}）。只统计 GitHub Trending、Hacker News、Lobsters 和 Hugging Face 论文，因为其余来源是按 config.toml 里的主题去找的，只会反映你自己的设置。"></p>
+  <div class="wide"><table class="shift">
+  <thead><tr><th data-en="theme" data-zh="主题"></th><th data-en="share by run" data-zh="各次份额"></th>
+    <th class="num" data-en="now" data-zh="本期"></th><th data-en="vs. last two runs" data-zh="对比前两次"></th>
+    <th data-en="best new item" data-zh="本期最强新条目"></th></tr></thead>
+  <tbody>
+  {% for r in trends.themes %}
+    <tr>
+      <td><b data-en="{{ r.id }}" data-zh="{{ r.zh }}"></b></td>
+      <td><span class="spark" role="img" aria-label="{{ r.shares|join('% → ') }}%">{% for s in r.shares %}<i style="height:{{ [3, (100 * s / trends.peak)|round(0)]|max }}%"{% if loop.last %} class="now"{% endif %} title="{{ trends.runs[loop.index0] }}: {{ s }}% ({{ r.counts[loop.index0] }})"></i>{% endfor %}</span></td>
+      <td class="num">{{ r.share }}%<small>{{ r.now }}</small></td>
+      <td>{% if r.trend == 'up' %}<span class="mv up" data-en="▲ +{{ r.delta }} pts" data-zh="▲ +{{ r.delta }} 个百分点"></span>
+          {% elif r.trend == 'down' %}<span class="mv down" data-en="▼ {{ r.delta }} pts" data-zh="▼ {{ r.delta }} 个百分点"></span>
+          {% else %}<span class="mv" data-en="steady" data-zh="持平"></span>{% endif %}</td>
+      <td class="shift-top">{% if r.top %}<a href="{{ r.top.url }}">{{ TT(r.top.title, r.top.key) }}</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody></table></div>
+  {% endif %}
+
+  {% if trends.builders %}
+  <div class="sub"><h3 data-en="People who keep showing up" data-zh="反复上榜的个人开发者"></h3></div>
+  <p class="sub-note" data-en="Personal accounts with two or more AI projects radar is currently tracking, who are not on your watchlist. Ordered by how high their projects rank."
+     data-zh="个人账号、当前有两个以上 AI 项目在 radar 的跟踪范围内、且不在你的关注列表里。按项目排名高低排序。"></p>
+  <div class="builders">
+  {% for b in trends.builders %}
+    <div class="builder card">
+      <div class="builder-h"><a href="{{ b.url }}"><b>{{ b.login }}</b></a>
+        <span data-en="{{ b.n }} projects{% if b.new %} · {{ b.new }} new this run{% endif %}" data-zh="{{ b.n }} 个项目{% if b.new %} · 本期新增 {{ b.new }}{% endif %}"></span></div>
+      {% for r in b.repos %}<div class="builder-r"><a href="{{ r.url }}">{{ r.name }}</a>{% if r.new %}<span class="bdg new" data-en="new" data-zh="新"></span>{% endif %}<span class="stars">{{ '{:,}'.format(r.stars) }}★</span></div>{% endfor %}
+    </div>
+  {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
 
 <!-- ============================ tracks ============================ -->
 {% if tracks %}
@@ -255,7 +345,7 @@ function applyLang(){
 }
 
 // ---- views ----
-const VIEWS=['overview','feed','tracks'].filter(v=>document.getElementById('view-'+v));
+const VIEWS=['overview','feed','trends','tracks'].filter(v=>document.getElementById('view-'+v));
 function show(name, push){
   if(!VIEWS.includes(name)) name='overview';
   VIEWS.forEach(v=>{ document.getElementById('view-'+v).hidden = v!==name; });

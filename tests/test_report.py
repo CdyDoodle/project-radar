@@ -145,3 +145,30 @@ def test_followed_topics_keep_items_in_the_feed(store, cfg):
     assert len(plain) == 3 and not {"gh:a/kev", "gh:b/tts"} <= set(plain)   # cut without it
     assert keys[:3] == plain                    # the curated part is unchanged
     cfg.raw["report"]["topic_lanes"] = lanes
+
+
+# -- what Claude read, and the Shifts page -----------------------------------
+def test_a_card_folds_out_under_its_row_without_ideas(store, cfg):
+    seed(store, cfg)
+    row = store.get("gh:a/infer")
+    store.set_card(row["id"], {"what_it_is": "An inference server with its own kv cache.",
+                               "technical_depth": 4, "depth_reason": "custom Metal kernels",
+                               "frontier": "numbers are the author's own",
+                               "adjacent_ideas": ["build a rival"], "low_substance": False})
+    page = report.build(cfg, store, run_id="r1")[0].read_text(encoding="utf-8")
+    assert page.count('<details class="read">') == 1
+    assert "custom Metal kernels" in page and "numbers are the author" in page and "4/5" in page
+    assert "build a rival" not in page
+
+
+def test_the_shifts_tab_appears_only_with_something_to_show(store, cfg):
+    seed(store, cfg)
+    page = report.build(cfg, store, run_id="r1")[0].read_text(encoding="utf-8")
+    assert 'id="view-trends"' not in page and 'data-go="trends"' not in page
+    with store.tx():
+        store.upsert(repo("Maker/one", "An AI agent that reviews code", owner_type="User"))
+        store.upsert(repo("Maker/two", "An AI agent that writes tests", owner_type="User"))
+    rank.rank_all(store, cfg)
+    page = report.build(cfg, store, run_id="r1")[0].read_text(encoding="utf-8")
+    assert 'id="view-trends"' in page and "People who keep showing up" in page
+    assert 'href="https://github.com/Maker"' in page

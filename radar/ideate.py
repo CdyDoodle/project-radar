@@ -41,8 +41,7 @@ class SignalCard(BaseModel):
     what_it_is: str = Field(description="One or two plain sentences. No marketing language.")
     technical_depth: int = Field(ge=1, le=5, description="1=trivial/wrapper, 5=genuinely hard systems work")
     depth_reason: str = Field(description="Why that number. Cite something concrete.")
-    frontier: str = Field(description="What is still unsolved, missing, or obviously weak here.")
-    adjacent_ideas: list[str] = Field(description="2-4 things a strong engineer could build next to this.")
+    frontier: str = Field(description="What is still unproven, missing, or obviously weak here.")
     low_substance: bool = Field(description="True if this is content marketing, a tutorial, a list, or an empty launch post.")
 
 

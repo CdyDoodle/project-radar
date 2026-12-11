@@ -59,6 +59,9 @@ _REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
 _URL = re.compile(r"^\s*https?://\S+\s*$")
 
 
+SPLIT_FLOOR = 10     # a failed batch is not halved below this many strings
+
+
 def key(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
@@ -123,6 +126,14 @@ def translate_missing(cfg: Config, store: Store, texts: list[str] | None = None,
         except ClaudeLoginError:
             raise
         except ClaudeCodeError as exc:
+            # One string the model will not answer for (a jailbreak repo's
+            # description, say) fails the whole call. Halve the batch so it
+            # costs its ten neighbours, not all eighty.
+            if len(batch) >= 2 * SPLIT_FLOOR:
+                log.warning("translation batch of %d failed, retrying in halves: %s",
+                            len(batch), str(exc)[:160])
+                mid = len(batch) // 2
+                return one(batch[:mid], retry) + one(batch[mid:], retry)
             log.warning("translation batch failed: %s", exc)
             return []
         pairs = []

@@ -162,14 +162,17 @@ another machine, publishing would silently discard it. `--force` overrides.
 The live page is at <https://cdydoodle.github.io/project-radar/>; `radar run`
 writes the same thing to `out/index.html`, which stays gitignored.
 
-The page has up to three views, switched from the top bar without reloading,
-and the address keeps your place (`#overview`, `#feed`, `#tracks`):
+The page has up to four views, switched from the top bar without reloading,
+and the address keeps your place (`#overview`, `#feed`, `#trends`, `#tracks`):
 
 - **Overview** — this run at a glance: counts, how many items several sources
-  agree on, the AI-focus split of the feed as a bar, and the "worth a look"
-  lanes as cards.
+  agree on, the AI-focus split of the feed as a bar, Claude's observations on
+  the run, and the "worth a look" lanes as cards.
 - **Signal** — the ranked feed as cards, with search and sort in a sticky bar and
-  the focus, theme, source and language filters folded into one panel.
+  the focus, theme, source and language filters folded into one panel. Items
+  Claude has read carry a fold-out with what it found.
+- **Shifts** — what changed between runs, counted across items: new words,
+  theme shares, and people who keep showing up. See below.
 - **Your projects** — tracked projects and what each run found; only shown once
   you track something.
 
@@ -312,7 +315,7 @@ it completely.
 
 Claude Code reads the top-ranked items (`cards.count`, 18) and writes a card
 for each: what it actually is, technical depth 1–5 with a reason, what's still
-unsolved, and a `low_substance` flag. That flag is the noise filter regexes
+unproven or missing, and a `low_substance` flag. That flag is the noise filter regexes
 can't be: it catches the well-marketed empty repo. Items go six to a call, each
 judged on its own, through `claude -p` with no tools and a JSON schema for the
 answer, which radar validates and retries once.
@@ -322,6 +325,46 @@ become penalties on that item, so thin projects sink in the feed and the
 highlights. There is deliberately no bonus: only the top few items are ever
 carded, and a bonus would keep lifting exactly those. Cards expire after
 `cards.ttl_days` (60) so a repo that changed gets read again.
+
+The card is also on the page: in the Signal feed, a carded item has a
+"What Claude read" fold-out with the description, the depth and its reason,
+and what is unproven or missing.
+
+## Across items: Shifts and observations
+
+The feed ranks items one at a time. Opened every few weeks, it leaves the
+reader to notice that six of them are the same story. Two things look across
+items instead.
+
+**Shifts** (`radar/trends.py`) is counted from the database, with no model
+involved, and compares the latest run with earlier ones:
+
+- **New words** — tags that at least two unrelated authors used on three or
+  more of this run's items and that were rare before. "Rare before" is
+  measured within one kind of source (code, papers, Hugging Face), so a tag
+  is not new just because radar started reading a new source. Tags that
+  travel together share a line.
+- **What the new items are about** — each theme's share of newly seen items
+  over the last four runs. Only GitHub trending, Hacker News, Lobsters and
+  Hugging Face papers are counted: topic searches and the watchlist follow
+  `config.toml`, so counting them would report your own edits back to you as
+  a trend. A theme is marked up or down when its share moved 2.5 points and
+  30% against the two runs before.
+- **People who keep showing up** — personal accounts with two or more AI
+  projects radar is tracking, who are not on the watchlist.
+
+**Observations** (`radar/observe.py`, `radar observe`) is one Claude Code call
+per run, after the cards. Claude gets the run's new items, the older ones
+still climbing, and the Shifts counts, and writes four to six observations
+for the top of the Overview. Each must cite items from the input; ids the
+model made up are dropped, and an observation left citing nothing is not
+shown. They describe what is happening and never suggest what to build. They
+belong to one run: after the next fetch the old ones disappear until
+`radar observe` (or `radar run`) writes new ones.
+
+These are counts from radar's own sources, not measurements of the world.
+Runs differ in size and a source can fail on the day; read a shift as "radar
+saw more of this", then open the items.
 
 ## After you pick a project
 
@@ -418,8 +461,9 @@ radar rank      rescore everything (no network, instant)
 radar top       show the current ranking
 radar enrich    fetch READMEs for the top repos
 radar cards     Claude Code: read the top items and card them
+radar observe   Claude Code: what this run's items add up to (--force)
 radar report    build the HTML dashboard + markdown digest
-radar run       fetch, rank, enrich, cards, translate, report
+radar run       fetch, rank, enrich, cards, observe, translate, report
 radar show      everything known about one item, incl. score breakdown
 radar save      mark items worth keeping (--note to add a note)
 radar dismiss   never show these again

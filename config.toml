@@ -397,6 +397,20 @@ recheck_days = 14
 search_github = true
 search_arxiv = true
 
+[observe]
+# After the cards, Claude reads the whole run -- what is new, what is still
+# climbing, and the counts behind the Shifts page -- and writes a few
+# observations for the top of the Overview. Each one cites items from the run;
+# they describe what is happening and never suggest what to build.
+enabled = true
+count = "4 to 6"
+# How much of the run Claude sees: the top `items` new ones in full, the next
+# `titles` by title only, and the `climbing` fastest older ones.
+items = 90
+titles = 120
+climbing = 25
+effort = "high"
+
 [translate]
 # Content in Simplified Chinese: item descriptions, paper and headline titles
 # and track hits, translated through Claude Code during `radar run`. Each

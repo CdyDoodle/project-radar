@@ -136,6 +136,20 @@ def cmd_cards(args) -> int:
     return 0
 
 
+def cmd_observe(args) -> int:
+    from radar import observe
+    cfg, store = _open(config.load(args.home))
+    with console.status("asking Claude Code what this run adds up to..."):
+        n = observe.make(cfg, store, force=args.force)
+    if n:
+        console.print(f"[green]{n}[/] observations written")
+        for ob in (observe.load(store) or {}).get("observations", []):
+            console.print(f"  · {ob['headline']}")
+    else:
+        console.print("nothing written (this run already has observations; --force redoes them)")
+    return 0
+
+
 def cmd_report(args) -> int:
     cfg, store = _open(config.load(args.home))
     html, md = report.build(cfg, store, run_id=args.run, feed_limit=args.limit)
@@ -188,6 +202,10 @@ def cmd_run(args) -> int:
                 cards = ideate.make_cards(cfg, store)
             console.print(f"[green]cards[/]   {cards}")
             rank.rank_all(store, cfg)   # fold new card penalties into the scores
+            if cfg.get("observe.enabled", True):
+                from radar import observe
+                with console.status("asking Claude Code what this run adds up to..."):
+                    console.print(f"[green]observe[/] {observe.make(cfg, store)} observations")
         except (SystemExit, ideate.ClaudeCodeError) as exc:
             console.print(f"[yellow]skipping Claude passes:[/] {exc}")
 
@@ -236,9 +254,7 @@ def cmd_show(args) -> int:
         card = json.loads(row["card"])
         console.print(f"\n[bold]signal card[/] (depth {card.get('technical_depth')}/5)")
         console.print(f"  {card.get('what_it_is')}")
-        console.print(f"  [dim]frontier:[/] {card.get('frontier')}")
-        for idea in card.get("adjacent_ideas", []):
-            console.print(f"  · {idea}")
+        console.print(f"  [dim]unproven or missing:[/] {card.get('frontier')}")
     return 0
 
 
@@ -602,6 +618,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-n", "--limit", type=int)
     s.set_defaults(fn=cmd_cards)
 
+    s = sub.add_parser("observe", help="Claude Code: what this run's items add up to")
+    s.add_argument("--force", action="store_true", help="rewrite this run's observations")
+    s.set_defaults(fn=cmd_observe)
+
 
     s = sub.add_parser("report", help="build the HTML dashboard + markdown digest")
     s.add_argument("--run")
@@ -610,7 +630,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-open", action="store_true")
     s.set_defaults(fn=cmd_report)
 
-    s = sub.add_parser("run", help="fetch + rank + enrich + cards + report")
+    s = sub.add_parser("run", help="fetch + rank + enrich + cards + observe + report")
     s.add_argument("-n", "--limit", type=int, default=250,
                    help="rows rendered into the page (the UI pages client-side)")
     s.add_argument("--no-llm", action="store_true", help="skip the Claude Code passes")

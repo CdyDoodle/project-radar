@@ -303,6 +303,46 @@ def _quick_views(rows: list[dict], cfg: Config) -> list[dict]:
     return out
 
 
+def _card(row) -> dict | None:
+    """What Claude wrote after reading the item, for the feed's fold-out.
+
+    `adjacent_ideas` on older cards is left out on purpose: radar reports what
+    a project is, not what to build next to it.
+    """
+    try:
+        card = json.loads(row["card"] or "null")
+    except ValueError:
+        return None
+    if not isinstance(card, dict) or not card.get("what_it_is"):
+        return None
+    depth_ = card.get("technical_depth")
+    return {"what": card["what_it_is"], "depth": depth_ if isinstance(depth_, int) else None,
+            "depth_reason": card.get("depth_reason") or "", "open": card.get("frontier") or "",
+            "thin": bool(card.get("low_substance"))}
+
+
+def _observations(store: Store) -> list[dict]:
+    """This run's observations with the items they cite, still resolvable."""
+    from radar import observe
+    out = []
+    for ob in (observe.load(store) or {}).get("observations", []):
+        refs = []
+        for key in ob.get("keys", []):
+            row = store.get(key)
+            if row is not None and row["status"] != "dismissed":
+                refs.append({"key": key, "title": row["title"], "url": row["url"]})
+        if refs:
+            out.append({"headline": ob["headline"], "detail": ob["detail"], "refs": refs})
+    return out
+
+
+def _trends(store: Store, cfg: Config) -> dict:
+    from radar import trends
+    t = dict(trends.build(store, cfg))
+    t["peak"] = max([s for r in t["themes"] for s in r["shares"]] + [1.0])
+    return t
+
+
 def _rows(store: Store, cfg: Config, limit: int, since: str | None = None) -> list[dict]:
     """Feed rows in curated (redundancy-filtered) order.
 
@@ -353,6 +393,7 @@ def _rows(store: Store, cfg: Config, limit: int, since: str | None = None) -> li
             "metrics_line": _metrics_line({**item.metrics, **breakdown.get("signals", {})}),
             "reason": _reason(item, sorted(item.sources), False, breakdown.get("signals", {})),
             "badges": _badges(item, is_new, on_topics),
+            "card": _card(row),
             # Most trending repos sit under a personal account, so the quick
             # view narrows to solo-built AI work, as the Overview lane does.
             "quick": " ".join(["indie"] * bool(rank.indie(item) and ax != axis.NON_AI)
@@ -390,6 +431,8 @@ def build(cfg: Config, store: Store, run_id: str | None = None,
     since = store.run_started(run_id)
     rows = _rows(store, cfg, feed_limit, since)
     highlights = _highlights(store, cfg, since)
+    observations = _observations(store)
+    trend = _trends(store, cfg)
     counts_axis = Counter(r["axis"] for r in rows)
     mix = {
         # "new" counts the whole run, not just what reached the highlights.
@@ -432,6 +475,8 @@ def build(cfg: Config, store: Store, run_id: str | None = None,
         theme_labels=themes.LABELS_ZH, lang=lang,
         axes=[{"id": a, "en": axis.label(a), "zh": axis.label(a, "zh")} for a in axis.ALL_AXES],
         stats=stats, highlights=highlights, mix=mix, quick=quick,
+        observations=observations, trends=trend,
+        has_trends=bool(trend["terms"] or trend["themes"] or trend["builders"]),
     )
     if record is not None:
         return None, None
@@ -446,19 +491,20 @@ def build(cfg: Config, store: Store, run_id: str | None = None,
 
     md_path = cfg.out_dir / f"digest-{datetime.now():%Y-%m-%d}.md"
     md_path.write_text(_markdown(rows, generated, highlights, mix, lang,
-                                 (lambda t: (tr(t) or t) if t else t) if lang == "zh" else None),
+                                 (lambda t: (tr(t) or t) if t else t) if lang == "zh" else None,
+                                 observations),
                        encoding="utf-8")
     return html_path, md_path
 
 
 MD = {
     "en": {"digest": "radar digest", "new": "new", "infra": "AI infra", "applied": "AI applied",
-           "nonai": "no AI", "worth": "Worth a look", "difficulty": "difficulty", "novelty": "novelty", "weeks": "weeks",
+           "nonai": "no AI", "worth": "Worth a look", "obs": "This run, in short", "difficulty": "difficulty", "novelty": "novelty", "weeks": "weeks",
            "why_now": "Why now.", "hard": "Hard parts", "learn": "You will learn",
            "milestones": "Milestones", "prior": "Prior art", "kill": "Kill criteria.",
            "sources": "Sources", "ranked": "Ranked signal"},
     "zh": {"digest": "radar 摘要", "new": "本次新增", "infra": "AI 基础设施", "applied": "AI 应用",
-           "nonai": "非 AI", "worth": "值得一看", "difficulty": "难度", "novelty": "新颖度", "weeks": "周",
+           "nonai": "非 AI", "worth": "值得一看", "obs": "本期观察", "difficulty": "难度", "novelty": "新颖度", "weeks": "周",
            "why_now": "为什么是现在。", "hard": "难点", "learn": "你会学到",
            "milestones": "里程碑", "prior": "已有工作", "kill": "放弃标准。",
            "sources": "来源", "ranked": "排名信号"},
@@ -467,13 +513,20 @@ MD = {
 
 def _markdown(rows: list[dict], generated: str,
               highlights: list[dict] | None = None, mix: dict | None = None,
-              lang: str = "en", tr=None) -> str:
+              lang: str = "en", tr=None, observations: list[dict] | None = None) -> str:
     W = MD.get(lang, MD["en"])
     t = tr or (lambda x: x)
     L = [f"# {W['digest']} - {generated}", ""]
     if mix:
         L += [f"`{mix['new']} {W['new']}` · `{mix['infra']} {W['infra']}` · "
               f"`{mix['applied']} {W['applied']}` · `{mix['nonai']} {W['nonai']}`", ""]
+    if observations:
+        L += [f"## {W['obs']}", ""]
+        for o in observations:
+            refs = " · ".join(f"[{r['title'].replace('|', chr(92) + '|')}]({r['url']})"
+                              for r in o["refs"])
+            L += [f"- **{t(o['headline'])}** {t(o['detail'])}", f"  <br>{refs}"]
+        L.append("")
     if highlights:
         L += ["<details open>", f"<summary><b>{W['worth']}</b></summary>", ""]
         for lane in highlights:

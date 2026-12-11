@@ -110,3 +110,28 @@ def test_ids_left_out_of_an_answer_are_asked_for_again(store, cfg, monkeypatch):
     seed(store, cfg)
     st = tl.translate_missing(cfg, store)
     assert st["failed"] == 0 and calls["n"] == 2 and tl.missing(cfg, store) == []
+
+
+def test_a_refused_string_costs_only_its_neighbours(store, cfg, monkeypatch):
+    # One description the model will not touch fails any call it is part of.
+    texts = [f"Sentence number {i} about a compiler" for i in range(40)]
+    texts[3] = "The poisoned description nobody will translate"
+    calls = []
+
+    def invoke(args, stdin, timeout):
+        if args[1:3] == ["auth", "status"]:
+            return json.dumps({"loggedIn": True})
+        calls.append(stdin)
+        if "poisoned" in stdin:
+            return json.dumps({"is_error": True, "result": "safeguards flagged this message"})
+        items = [{"id": i, "zh": "中文：" + text}
+                 for i, text in re.findall(r"^\[(t\d+)\] (.*)$", stdin, re.M)]
+        return json.dumps({"is_error": False, "structured_output": {"items": items}})
+
+    monkeypatch.setattr(ideate, "_invoke", invoke)
+    monkeypatch.setattr(ideate, "find_claude", lambda cfg: "claude")
+    st = tl.translate_missing(cfg, store, texts=texts)
+    assert st["translated"] == 30 and st["failed"] == 10     # 40 -> 20 -> 10, then stop
+    have = store.translations(tl.LANG)
+    assert tl.key(texts[30]) in have and tl.key(texts[15]) in have
+    assert tl.key(texts[3]) not in have
