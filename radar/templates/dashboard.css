@@ -361,3 +361,21 @@ details.read .thin{color:var(--warn)}
 .read-b p:last-child{margin:0}
 .read-b b{display:block;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
   color:var(--muted);margin-bottom:2px}
+
+/* ---- similar projects ---- */
+.seed{padding:22px 24px 10px;margin-bottom:16px}
+.seed-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px}
+.seed-h .lbl{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.seed-h h3{margin:0;font-family:var(--display);font-weight:400;font-size:28px;line-height:1.1}
+.seed-n{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+.seed-kind{margin:8px 0 10px;color:var(--ink-2);font-size:13.5px;max-width:86ch;line-height:1.6}
+.sim{padding:13px 0;border-top:1px solid var(--line-soft)}
+.sim-h{display:flex;align-items:baseline;gap:8px}
+.sim-h a{font-weight:600;font-size:14.5px;min-width:0;overflow-wrap:anywhere}
+.sim-h .stars{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+.sim-rel{margin:4px 0 0;font-size:13.5px;line-height:1.6;max-width:86ch}
+.sim-sum{margin:3px 0 0;font-size:12.5px;line-height:1.55;color:var(--muted);max-width:86ch}
+.sim-why{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sim-why span{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);background:var(--sunken);
+  border-radius:6px;padding:2px 8px}
+.jump.three{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}

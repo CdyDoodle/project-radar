@@ -78,7 +78,7 @@ def _line(store: Store, row) -> str:
     breakdown = json.loads(row["breakdown"] or "{}")
     card = json.loads(row["card"] or "{}") if row["card"] else {}
     what = card.get("what_it_is") or item.summary or ""
-    facts = [themes.primary(themes.of_item(item)), "+".join(sorted(item.sources))]
+    facts = [themes.primary_of(item), "+".join(sorted(item.sources))]
     if item.metrics.get("owner_type") == "User" or item.metrics.get("show_hn"):
         facts.append("solo")
     if item.metrics.get("params"):
@@ -109,7 +109,7 @@ def _context(store: Store, cfg: Config, since: str | None) -> tuple[str, dict[st
 
     def brief(r) -> str:
         item = store.to_item(r)
-        return f"  {r['id']}  {item.title}  [{themes.primary(themes.of_item(item))}]"
+        return f"  {r['id']}  {item.title}  [{themes.primary_of(item)}]"
 
     t = trends.build(store, cfg)
     parts = [f"NEW THIS RUN ({t['new']} items first seen; the top {len(fresh)} by score):\n"

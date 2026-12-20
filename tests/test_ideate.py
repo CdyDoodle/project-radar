@@ -305,3 +305,46 @@ def test_live_check_sees_what_auth_status_cannot(cfg, monkeypatch):
     assert not ok and "session expired" in msg
     monkeypatch.setattr(ideate, "_invoke", lambda a, s, t: json.dumps({"is_error": False, "result": "ok"}))
     assert ideate.live_check(cfg) == (True, "answered")
+
+
+# -- an item the model declines to read ----------------------------------------
+def test_a_declined_item_costs_only_itself_and_is_not_retried(store, cfg, monkeypatch):
+    good = FakeClaude()
+    asked, victim = [], []
+
+    def picky(args, stdin, timeout):
+        if "-p" in args:
+            titles = re.findall(r"TITLE: (.+)", stdin)
+            asked.append(titles)
+            victim[:] = victim or titles[:1]             # whatever is read first
+            if victim[0] in titles:
+                return json.dumps({"is_error": True, "result":
+                                   "API Error: Fable's safeguards flagged this message "
+                                   "(https://www.anthropic.com/legal/aup)."})
+        return good(args, stdin, timeout)
+
+    monkeypatch.setattr(ideate, "_invoke", picky)
+    monkeypatch.setattr(ideate, "find_claude", lambda cfg: "claude")
+    seed(store, cfg)
+    assert ideate.make_cards(cfg, store) == 2            # the other two are carded
+    row = next(r for r in store.items() if r["title"] == victim[0])
+    declined = json.loads(row["card"])
+    assert declined["declined"] is True and "what_it_is" not in declined
+    assert rank.card_penalties(row) == {}
+
+    asked.clear()
+    ideate.make_cards(cfg, store)
+    assert not any(victim[0] in titles for titles in asked)
+
+
+def test_an_ordinary_failure_is_retried_next_run(store, cfg, monkeypatch):
+    def broken(args, stdin, timeout):
+        if args[1:3] == ["auth", "status"]:
+            return json.dumps({"loggedIn": True})
+        return json.dumps({"is_error": True, "result": "boom"})
+
+    monkeypatch.setattr(ideate, "_invoke", broken)
+    monkeypatch.setattr(ideate, "find_claude", lambda cfg: "claude")
+    seed(store, cfg)
+    assert ideate.make_cards(cfg, store) == 0
+    assert not [r for r in store.items() if r["card"]]

@@ -187,8 +187,41 @@ def _migrate_3(conn: sqlite3.Connection) -> None:
     )""")
 
 
+def _migrate_4(conn: sqlite3.Connection) -> None:
+    """Claude's label on an item, and the seeds `radar discover` works from."""
+    if "label" not in [r[1] for r in conn.execute("PRAGMA table_info(items)")]:
+        conn.execute("ALTER TABLE items ADD COLUMN label TEXT")
+    conn.execute("""
+    CREATE TABLE IF NOT EXISTS seeds (
+        key        TEXT PRIMARY KEY,
+        url        TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        summary    TEXT NOT NULL DEFAULT '',
+        kind       TEXT NOT NULL DEFAULT '',
+        queries    TEXT NOT NULL DEFAULT '[]',
+        added_at   TEXT NOT NULL,
+        checked_at TEXT,
+        active     INTEGER NOT NULL DEFAULT 1
+    )""")
+    conn.execute("""
+    CREATE TABLE IF NOT EXISTS seed_hits (
+        seed_key   TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        url        TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        summary    TEXT NOT NULL DEFAULT '',
+        stars      INTEGER NOT NULL DEFAULT 0,
+        score      REAL NOT NULL DEFAULT 0,
+        reasons    TEXT NOT NULL DEFAULT '[]',
+        relation   TEXT NOT NULL DEFAULT '',
+        found_at   TEXT NOT NULL,
+        run        INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (seed_key, key)
+    )""")
+
+
 # Each entry upgrades the database by one version (PRAGMA user_version).
-MIGRATIONS = [_migrate_1, _migrate_2, _migrate_3]
+MIGRATIONS = [_migrate_1, _migrate_2, _migrate_3, _migrate_4]
 
 
 class Store:
@@ -388,6 +421,10 @@ class Store:
         )
         self.conn.commit()
 
+    def set_label(self, item_id: str, label: dict) -> None:
+        self.conn.execute("UPDATE items SET label = ? WHERE id = ?", (json.dumps(label), item_id))
+        self.conn.commit()
+
     def set_status(self, ident: str, status: str, via: str = "cli") -> int:
         """Set a verdict, and log it as feedback for `radar tune`.
 
@@ -477,6 +514,11 @@ class Store:
             readme=row["readme"] or "",
         )
         it.sources = set(sources)
+        if row["label"]:
+            try:
+                it.label = json.loads(row["label"])
+            except ValueError:
+                pass
         return it
 
     def items(self, *, include_dismissed: bool = False, include_forgotten: bool = False,

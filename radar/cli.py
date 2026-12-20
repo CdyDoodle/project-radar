@@ -136,6 +136,71 @@ def cmd_cards(args) -> int:
     return 0
 
 
+REASON_EN = {
+    "costar": lambda r: (f"{r['n']} of {r['of']} "
+                         f"{'who forked it' if r.get('via') == 'forks' else 'recent stargazers'}"
+                         " also starred it"),
+    "topic": lambda r: f"tag {r['topic']}",
+    "query": lambda r: f"search “{r['q']}”",
+    "corpus": lambda r: "in radar, reads alike",
+}
+
+
+def cmd_discover(args) -> int:
+    from radar import discover as dv
+    cfg, store = _open(config.load(args.home))
+    http = collect.make_http(cfg)
+    if args.remove:
+        for ident in args.remove:
+            ok = dv.remove_seed(store, ident)
+            console.print(f"{'[green]removed[/]' if ok else '[yellow]not a seed[/]'} {ident}")
+        return 0
+    if args.list:
+        for s in dv.seeds(store):
+            console.print(f"[bold]{s['title']}[/]  {len(s['hits'])} similar  "
+                          f"[dim]checked {(s['checked_at'] or 'never')[:10]}[/]")
+        if not dv.seeds(store):
+            console.print("no seeds yet: radar discover owner/repo")
+        return 0
+    todo = []
+    for ident in args.items:
+        try:
+            todo.append(dv.add_seed(store, http, ident))
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/]")
+            return 1
+    if not args.items:
+        if cfg.get("discover.seed_saved", True):
+            dv.seed_saved(store, http)
+        todo = dv.seeds(store) if args.force else dv.due(store, cfg)
+        if not todo:
+            console.print("no seed is due (--force rechecks all; radar discover owner/repo adds one)")
+            return 0
+    for seed in todo:
+        with console.status(f"looking for projects like {seed['title']}..."):
+            found = dv.find(cfg, store, http, seed, llm=not args.no_llm)
+        seed = next(s for s in dv.seeds(store) if s["key"] == seed["key"])
+        console.print(f"\n[bold]{seed['title']}[/]  [dim]{seed['kind']}[/]")
+        if not found:
+            console.print("  nothing similar found")
+        for c in found:
+            console.print(f"  [bold]{c.title}[/] [dim]{c.stars:,}* · "
+                          + "; ".join(REASON_EN[r["kind"]](r) for r in c.reasons[:3]) + "[/]")
+            if c.relation or c.summary:
+                console.print(f"    {(c.relation or c.summary)[:200]}")
+    report.build(cfg, store)
+    return 0
+
+
+def cmd_label(args) -> int:
+    from radar import label
+    cfg, store = _open(config.load(args.home))
+    with console.status("asking Claude Code what each item is about..."):
+        n = label.make(cfg, store, limit=args.limit, force=args.force)
+    console.print(f"[green]{n}[/] items labelled")
+    return 0
+
+
 def cmd_observe(args) -> int:
     from radar import observe
     cfg, store = _open(config.load(args.home))
@@ -185,6 +250,13 @@ def cmd_run(args) -> int:
         for name, n in found.items():
             console.print(f"[green]track[/]   {name}: {n} new")
 
+    if cfg.get("discover.enabled", True):
+        from radar import discover as dv
+        with console.status("looking for projects like your seeds..."):
+            found = dv.check_due(cfg, store, collect.make_http(cfg), llm=not args.no_llm)
+        for name, n in found.items():
+            console.print(f"[green]discover[/] {name}: {n} similar")
+
     if cfg.get("gaps.enabled", True):
         from radar import gaps as gp
         with console.status("checking top papers for existing code..."):
@@ -202,6 +274,10 @@ def cmd_run(args) -> int:
                 cards = ideate.make_cards(cfg, store)
             console.print(f"[green]cards[/]   {cards}")
             rank.rank_all(store, cfg)   # fold new card penalties into the scores
+            if cfg.get("labels.enabled", True):
+                from radar import label
+                with console.status("asking Claude Code what each item is about..."):
+                    console.print(f"[green]label[/]   {label.make(cfg, store)} items")
             if cfg.get("observe.enabled", True):
                 from radar import observe
                 with console.status("asking Claude Code what this run adds up to..."):
@@ -617,6 +693,19 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("cards", help="Claude Code: read the top items and card them")
     s.add_argument("-n", "--limit", type=int)
     s.set_defaults(fn=cmd_cards)
+
+    s = sub.add_parser("discover", help="more projects like one you picked (a seed)")
+    s.add_argument("items", nargs="*", help="owner/repo, a GitHub URL, or an item key or id")
+    s.add_argument("--list", action="store_true", help="show the seeds")
+    s.add_argument("--remove", nargs="+", metavar="SEED", help="stop following a seed")
+    s.add_argument("--force", action="store_true", help="recheck every seed now")
+    s.add_argument("--no-llm", action="store_true", help="skip Claude Code: scored list only")
+    s.set_defaults(fn=cmd_discover)
+
+    s = sub.add_parser("label", help="Claude Code: say what each item on the page is about")
+    s.add_argument("--limit", type=int, default=None)
+    s.add_argument("--force", action="store_true", help="label everything again")
+    s.set_defaults(fn=cmd_label)
 
     s = sub.add_parser("observe", help="Claude Code: what this run's items add up to")
     s.add_argument("--force", action="store_true", help="rewrite this run's observations")

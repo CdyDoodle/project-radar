@@ -185,7 +185,7 @@ def _highlights(store: Store, cfg: Config, since: str | None,
     def entry(p) -> dict:
         item = p["item"]
         ax = axis.of_item(item)
-        th = themes.primary(themes.of_item(item))
+        th = themes.primary_of(item)
         return {
             "title": item.title, "url": item.url, "key": item.key,
             "summary": (item.summary or "").strip(),
@@ -336,6 +336,42 @@ def _observations(store: Store) -> list[dict]:
     return out
 
 
+def _why(reasons: list[dict], seed: str) -> list[dict]:
+    """A hit's evidence as short bilingual lines."""
+    out = []
+    tags = [r["topic"] for r in reasons if r.get("kind") == "topic"]
+    for r in reasons:
+        kind = r.get("kind")
+        if kind == "costar" and r.get("via") == "forks":
+            out.append(_both(f"{r['n']} of the {r['of']} people who forked {seed} also starred it",
+                             f"fork 了 {seed} 的 {r['of']} 人里，{r['n']} 人也 star 了它"))
+        elif kind == "costar":
+            out.append(_both(f"{r['n']} of {seed}'s {r['of']} latest stargazers also starred it",
+                             f"最近 star {seed} 的 {r['of']} 人里，{r['n']} 人也 star 了它"))
+        elif kind == "query":
+            out.append(_both(f"found by searching “{r['q']}”", f"搜索“{r['q']}”找到"))
+        elif kind == "corpus":
+            out.append(_both("already in radar, described alike", "radar 库里已有，描述相近"))
+    if tags:
+        out.insert(0, _both("shares the tag" + ("s " if len(tags) > 1 else " ") + ", ".join(tags),
+                            "同标签：" + "、".join(tags)))
+    return out
+
+
+def _seeds(store: Store) -> list[dict]:
+    """Seeds and the similar projects found for each, for the Similar view."""
+    from radar import discover
+    run = store.current_fetch()
+    out = []
+    for s in discover.seeds(store):
+        short = s["title"].split("/")[-1]
+        hits = [{**h, "new": h["run"] == run, "why": _why(h["reasons"], short),
+                 "summary_is_title": h["summary"].strip() == h["title"].strip()}
+                for h in s["hits"]]
+        out.append({**s, "hits": hits, "new": sum(1 for h in hits if h["new"])})
+    return out
+
+
 def _trends(store: Store, cfg: Config) -> dict:
     from radar import trends
     t = dict(trends.build(store, cfg))
@@ -386,7 +422,7 @@ def _rows(store: Store, cfg: Config, limit: int, since: str | None = None) -> li
             "topics": item.topics, "sources": sorted(item.sources),
             "themes": sorted(tset),
             "theme_labels": [_both(t, themes.label(t, "zh")) for t in sorted(tset)],
-            "primary": themes.primary(tset),
+            "primary": themes.primary_of(item),
             "axis": ax,
             "axis_label": _both(axis.label(ax), axis.label(ax, "zh")),
             "why": _both(explain(breakdown), explain(breakdown, "zh")),
@@ -475,7 +511,7 @@ def build(cfg: Config, store: Store, run_id: str | None = None,
         theme_labels=themes.LABELS_ZH, lang=lang,
         axes=[{"id": a, "en": axis.label(a), "zh": axis.label(a, "zh")} for a in axis.ALL_AXES],
         stats=stats, highlights=highlights, mix=mix, quick=quick,
-        observations=observations, trends=trend,
+        observations=observations, trends=trend, seeds=_seeds(store),
         has_trends=bool(trend["terms"] or trend["themes"] or trend["builders"]),
     )
     if record is not None:

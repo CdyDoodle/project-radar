@@ -260,8 +260,12 @@ def classify(text: str) -> set[str]:
     return set(_classify((text or "").lower()))
 
 
-def of_item(item) -> set[str]:
+def of_item(item, labels: bool = True) -> set[str]:
     """Themes for an Item.
+
+    A label from radar.label wins when the item has one: Claude read it and
+    said what it is. `labels=False` asks for the pattern answer regardless,
+    for counts that must mean the same thing on every item (radar.trends).
 
     The README is deliberately NOT read. A README mentions everything a project
     touches -- install steps (docker, cargo, env vars), platform support (Linux
@@ -278,6 +282,12 @@ def of_item(item) -> set[str]:
     project *is*. That is exactly the signal wanted here. (`enrich` still
     fetches READMEs -- they are valuable context for the LLM ideation pass.)
     """
+    label = getattr(item, "label", None) if labels else None
+    if label and label.get("primary"):
+        found = {t for t in [label["primary"], *(label.get("also") or [])] if t in _COMPILED
+                 or t == DISCUSSION}
+        if found or label["primary"] == UNCLASSIFIED:
+            return found
     text = " ".join([
         item.title or "", item.summary or "", " ".join(item.topics),
         item.lang or "",
@@ -326,6 +336,16 @@ PRIORITY = [
     "graphics-media", "ui-desktop", "ml-research", "web", "devtools",
     "self-hosted", "ai-apps", "ai-agents", "industry", DISCUSSION,
 ]
+
+
+def primary_of(item, labels: bool = True) -> str:
+    """The theme an Item is filed under: its label's primary theme, or the
+    highest-priority pattern theme."""
+    label = getattr(item, "label", None) if labels else None
+    if label and (label.get("primary") in _COMPILED
+                  or label.get("primary") in (DISCUSSION, UNCLASSIFIED)):
+        return label["primary"]
+    return primary(of_item(item, labels))
 
 
 def primary(theme_set: set[str]) -> str:

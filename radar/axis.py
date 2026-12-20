@@ -76,6 +76,9 @@ def of_item(item) -> str:
     excludes it: a document converter with no AI in it was read as an AI
     application because its README said "agent to". See that docstring.
     """
+    label = getattr(item, "label", None)
+    if label and label.get("axis") in ALL_AXES:
+        return label["axis"]                 # radar.label: Claude read it
     text = " ".join([
         item.title or "", item.summary or "", " ".join(item.topics),
     ])

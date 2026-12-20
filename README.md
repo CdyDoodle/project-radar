@@ -162,8 +162,9 @@ another machine, publishing would silently discard it. `--force` overrides.
 The live page is at <https://cdydoodle.github.io/project-radar/>; `radar run`
 writes the same thing to `out/index.html`, which stays gitignored.
 
-The page has up to four views, switched from the top bar without reloading,
-and the address keeps your place (`#overview`, `#feed`, `#trends`, `#tracks`):
+The page has up to five views, switched from the top bar without reloading,
+and the address keeps your place (`#overview`, `#feed`, `#trends`,
+`#discover`, `#tracks`):
 
 - **Overview** — this run at a glance: counts, how many items several sources
   agree on, the AI-focus split of the feed as a bar, Claude's observations on
@@ -173,6 +174,8 @@ and the address keeps your place (`#overview`, `#feed`, `#trends`, `#tracks`):
   Claude has read carry a fold-out with what it found.
 - **Shifts** — what changed between runs, counted across items: new words,
   theme shares, and people who keep showing up. See below.
+- **Similar** — for each seed you picked, more projects of the same kind and
+  the evidence for each; only shown once you have a seed. See `radar discover`.
 - **Your projects** — tracked projects and what each run found; only shown once
   you track something.
 
@@ -366,6 +369,57 @@ These are counts from radar's own sources, not measurements of the world.
 Runs differ in size and a source can fail on the day; read a shift as "radar
 saw more of this", then open the items.
 
+## More like this: `radar discover`
+
+The feed finds what is loud. A project you actually like — a small decision
+model with a few hundred stars — has relatives that will never trend, and no
+topic query brings them in. Make it a **seed**:
+
+```bash
+.\radar.cmd discover jaredpalmer/kev      # a repo name, a GitHub URL, or an item key
+.\radar.cmd discover --list
+.\radar.cmd discover --remove jaredpalmer/kev
+```
+
+For each seed radar looks in four places:
+
+1. **Co-stars** — what the seed's recent stargazers also starred. GitHub does
+   not serve the stargazer list to every token; when it answers 404 the owners
+   of the newest forks stand in. Three people in common is the floor, and a
+   repo everyone stars counts for little.
+2. **Tags** — other repos carrying the seed's specific topics. `llm` and
+   `python` are skipped; a tag on more than 4,000 repos is ignored.
+3. **Searches** — three to five GitHub queries Claude writes after reading the
+   seed, for relatives that share neither a tag nor an audience.
+4. **radar's own corpus** — items whose description reads alike.
+
+Candidates are scored by how specific each signal is and how many agree. Claude
+then reads the top forty next to the seed, drops what is not the same kind of
+project, and writes one sentence on how each survivor relates. With
+`--no-llm`, or without Claude Code, the scored list is shown as it is.
+
+Results are on the **Similar** view, each with its evidence. Saved items
+become seeds automatically (`discover.seed_saved`), `radar run` rechecks a
+seed every `discover.recheck_days` (7), and every row in the feed has a
+"similar" button that copies the command. A seed costs about a hundred GitHub
+calls, cached for a week, and two Claude Code calls the first time.
+
+## Labels: what an item is about
+
+Themes come from patterns in `radar/themes.py`, and a pattern finds a
+mention, not a subject: a 3D modeling engine that ships an MCP server was
+filed under MCP, an inference server that also does speech under voice. That
+is tolerable for counting six thousand items and wrong often enough to notice
+on the three hundred a reader sees.
+
+So `radar label` (a step of `radar run`) has Claude say what each item on the
+page is: one main theme, up to two more, and whether AI is the subject, the
+tool or absent. Fifty items a call at low effort; the answer is stored on the
+item, kept for `labels.ttl_days` (180), and wins over the patterns wherever
+it exists. Items that were never labelled keep their pattern themes. The
+Shifts page ignores labels on purpose, so that every run is counted the same
+way.
+
 ## After you pick a project
 
 ```bash
@@ -461,9 +515,11 @@ radar rank      rescore everything (no network, instant)
 radar top       show the current ranking
 radar enrich    fetch READMEs for the top repos
 radar cards     Claude Code: read the top items and card them
+radar label     Claude Code: say what each item on the page is about
 radar observe   Claude Code: what this run's items add up to (--force)
+radar discover  more projects like one you picked (owner/repo, --list, --remove)
 radar report    build the HTML dashboard + markdown digest
-radar run       fetch, rank, enrich, cards, observe, translate, report
+radar run       fetch, rank, enrich, discover, cards, label, observe, translate, report
 radar show      everything known about one item, incl. score breakdown
 radar save      mark items worth keeping (--note to add a note)
 radar dismiss   never show these again

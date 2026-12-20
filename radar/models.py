@@ -81,6 +81,8 @@ class Item:
     evidence: list[str] = field(default_factory=list)
     sources: set[str] = field(default_factory=set)
     readme: str = ""
+    # Claude's reading of what this is about (radar.label); None until labelled.
+    label: dict | None = None
 
     def __post_init__(self) -> None:
         self.sources.add(self.source)

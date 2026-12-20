@@ -41,6 +41,8 @@ in English (KV cache, MoE, CUDA, LLM, MCP, SCIP, RAG, tokenizer, benchmark names
 Do not invent Chinese terms nobody uses.
 - Translate meaning, not word order. Do not add, drop or soften information.
 - A text cut off mid-sentence stays cut off; do not complete it.
+- The dashboard's own vocabulary, always the same: "this run" is 本期 (never 本轮 or \
+本次运行); a "seed" is 种子项目; "stars" on GitHub stay "star".
 - Return exactly one translation for every id, unchanged ids."""
 
 

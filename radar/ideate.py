@@ -329,6 +329,16 @@ TRANSIENT_WAITS = (20, 60)       # seconds before the 1st and 2nd extra try
 _sleep = time.sleep              # replaced in tests
 
 
+# A refusal on content grounds. Retrying next run would only be refused again.
+DECLINE_MARKERS = ("safeguards flagged", "usage policy", "legal/aup")
+DECLINED = "declined"            # stands in for a card the model would not write
+
+
+def _is_declined(msg: str) -> bool:
+    low = msg.lower()
+    return any(m in low for m in DECLINE_MARKERS)
+
+
 def _is_transient(msg: str) -> bool:
     low = msg.lower()
     return any(m in low for m in TRANSIENT_MARKERS)
@@ -401,16 +411,24 @@ def make_cards(cfg: Config, store: Store, limit: int | None = None) -> int:
     batches = [rows[i:i + per_call] for i in range(0, len(rows), per_call)]
     system = CARD_SYSTEM + _language_rule(cfg)
 
-    def one(batch):
+    def one(batch) -> list[tuple[list, object]]:
         prompt = (f"Triage these {len(batch)} items.\n\n"
                   + "\n\n---\n\n".join(_item_context(store, r) for r in batch))
         try:
-            return batch, run_claude(cfg, exe, system, prompt, CardBatch)
+            return [(batch, run_claude(cfg, exe, system, prompt, CardBatch))]
         except ClaudeLoginError:
             raise
         except ClaudeCodeError as exc:
-            log.warning("card batch failed (%s...): %s", batch[0]["title"][:40], exc)
-            return batch, None
+            # One item the model declines to read (a jailbreak kit in the AI
+            # security lane) fails the whole call. Split until it is alone, so
+            # it costs nothing but itself, then remember it: an item with no
+            # card is retried every run.
+            if len(batch) > 1:
+                log.warning("card batch of %d failed, splitting: %s", len(batch), str(exc)[:160])
+                mid = len(batch) // 2
+                return one(batch[:mid]) + one(batch[mid:])
+            log.warning("no card for %s: %s", batch[0]["title"][:60], str(exc)[:200])
+            return [(batch, _is_declined(str(exc)) and DECLINED)]
 
     made = 0
     stamp = now().isoformat()
@@ -418,11 +436,15 @@ def make_cards(cfg: Config, store: Store, limit: int | None = None) -> int:
     # The first batch runs alone. If the login token needs refreshing, one
     # process refreshes it; starting all batches at once made every process
     # race for the refresh and all of them fail.
-    results = [one(batches[0])]
+    results = one(batches[0])
     with ThreadPoolExecutor(max_workers=workers) as pool_:
-        results += list(pool_.map(one, batches[1:]))
+        for part in pool_.map(one, batches[1:]):
+            results += part
     for batch, result in results:
-        if result is None:
+        if result is DECLINED:
+            store.set_card(batch[0]["id"], {"declined": True, "carded_at": stamp})
+            continue
+        if not result:
             continue
         wanted = {r["id"] for r in batch}
         for card in result.cards:

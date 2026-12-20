@@ -130,7 +130,7 @@ def _build(store: Store, cfg: Config) -> dict:
         if run >= first_shown and item.sources & ORGANIC:
             # One theme per item, the primary one, so the shares add up and
             # a project that touches five subjects is not counted five times.
-            t = themes.primary(themes.of_item(item))
+            t = themes.primary_of(item, labels=False)    # patterns: comparable across runs
             if t and t not in _NOT_A_SUBJECT:
                 totals[run] += 1
                 theme_n[t][run] += 1

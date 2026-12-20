@@ -18,6 +18,7 @@ __CSS__
     <button class="tab" data-go="overview" role="tab"><span data-en="Overview" data-zh="概览"></span></button>
     <button class="tab" data-go="feed" role="tab"><span data-en="Signal" data-zh="信号"></span><span class="n">{{ feed_n }}</span></button>
     {% if has_trends %}<button class="tab" data-go="trends" role="tab"><span data-en="Shifts" data-zh="风向"></span></button>{% endif %}
+    {% if seeds %}<button class="tab" data-go="discover" role="tab"><span data-en="Similar" data-zh="相似"></span>{% set sn = seeds|map(attribute='new')|sum %}{% if sn %}<span class="n hot">{{ sn }}</span>{% endif %}</button>{% endif %}
     {% if tracks %}<button class="tab" data-go="tracks" role="tab"><span data-en="Your projects" data-zh="你的项目"></span><span class="n {{ 'hot' if new_hits else '' }}">{{ new_hits if new_hits else tracks|length }}</span></button>{% endif %}
   </div>
   <div class="tools">
@@ -100,11 +101,13 @@ __CSS__
   </div>
   {% endif %}
 
-  <div class="jump{{ '' if has_trends else ' one' }}">
+  <div class="jump{{ ' three' if (has_trends and seeds) else ('' if (has_trends or seeds) else ' one') }}">
     <a class="card" href="#feed" data-go="feed"><div><b data-en="{{ feed_n }} ranked signals" data-zh="{{ feed_n }} 条排名信号"></b>
       <span data-en="every item, filterable by theme, source and language" data-zh="全部条目，可按主题、来源和语言筛选"></span></div><span class="arrow">&rarr;</span></a>
     {% if has_trends %}<a class="card" href="#trends" data-go="trends"><div><b data-en="What is shifting" data-zh="风向"></b>
       <span data-en="new words, which themes are growing, people who keep showing up" data-zh="新冒出来的词、哪些主题在变多、反复上榜的人"></span></div><span class="arrow">&rarr;</span></a>{% endif %}
+    {% if seeds %}<a class="card" href="#discover" data-go="discover"><div><b data-en="Similar projects" data-zh="相似项目"></b>
+      <span data-en="more of the same kind as {{ seeds|map(attribute='title')|join(', ') }}" data-zh="和 {{ seeds|map(attribute='title')|join('、') }} 同类的项目"></span></div><span class="arrow">&rarr;</span></a>{% endif %}
   </div>
 </section>
 
@@ -174,7 +177,7 @@ __CSS__
       <div class="sbar"><i style="width:{{ [0, (100 * r.score / top_score)|round(0)]|max }}%"></i></div></td>
     <td>
       <a href="{{ r.url }}" class="item-title">{{ TT(r.title, r.key) }}</a>
-      <span class="acts"><button class="act" data-cmd="save" data-en="save" data-zh="保存"></button><button class="act" data-cmd="dismiss" data-en="dismiss" data-zh="忽略"></button>{% if api %}<button class="act" data-cmd="note" data-en="note" data-zh="备注"></button>{% endif %}</span>
+      <span class="acts"><button class="act" data-cmd="save" data-en="save" data-zh="保存"></button><button class="act" data-cmd="dismiss" data-en="dismiss" data-zh="忽略"></button><button class="act" data-cmd="discover" data-en="similar" data-zh="找相似" title="radar discover {{ r.key }}"></button>{% if api %}<button class="act" data-cmd="note" data-en="note" data-zh="备注"></button>{% endif %}</span>
       {% if r.badges %}<span class="badges">{% for b in r.badges %}<span class="bdg {{ b.cls }}" data-en="{{ b.en }}" data-zh="{{ b.zh }}"></span>{% endfor %}</span>{% endif %}
       <span class="desc">{{ T(r.summary[:190]) }}</span>
       {% if r.card %}<details class="read"><summary><span data-en="What Claude read" data-zh="AI 读后记"></span>{% if r.card.depth %}<span class="depth" title="1–5"><span data-en="depth" data-zh="技术深度"></span> {{ r.card.depth }}/5</span>{% endif %}{% if r.card.thin %}<span class="thin" data-en="thin" data-zh="内容单薄"></span>{% endif %}</summary>
@@ -263,6 +266,35 @@ __CSS__
 </section>
 {% endif %}
 
+<!-- ============================ discover ============================ -->
+{% if seeds %}
+<section class="view" id="view-discover" hidden>
+  <div class="section-head"><div>
+    <div class="eyebrow" data-en="More like this" data-zh="顺藤摸瓜"></div>
+    <h2 data-en="Similar projects" data-zh="相似项目"></h2>
+    <p data-en="For each project you picked as a seed, radar looks at what its audience also starred, repos sharing its tags, searches written after reading it, and look-alikes already in radar. Claude then reads the shortlist and keeps the real relatives. Add a seed with: radar discover owner/repo"
+       data-zh="对你选作种子的每个项目，radar 会去看：关注它的人还 star 了什么、和它同标签的仓库、读完它之后写出的搜索、以及 radar 库里描述相近的条目。然后由 Claude 读一遍候选名单，只留下真正的同类。添加种子：radar discover owner/repo"></p>
+  </div></div>
+  {% for s in seeds %}
+  <div class="seed card">
+    <div class="seed-h"><span class="lbl" data-en="like" data-zh="类似于"></span><a href="{{ s.url }}"><h3>{{ s.title }}</h3></a>
+      <span class="seed-n" data-en="{{ s.hits|length }} found{% if s.new %} · {{ s.new }} new this run{% endif %}" data-zh="找到 {{ s.hits|length }} 个{% if s.new %} · 本期新增 {{ s.new }}{% endif %}"></span></div>
+    {% if s.kind %}<p class="seed-kind">{{ T(s.kind) }}</p>{% endif %}
+    {% for h in s.hits %}
+    <div class="sim">
+      <div class="sim-h"><a href="{{ h.url }}">{{ TT(h.title, h.key) }}</a>{% if h.new %}<span class="bdg new" data-en="new" data-zh="新"></span>{% endif %}{% if h.stars %}<span class="stars">{{ '{:,}'.format(h.stars) }}★</span>{% endif %}</div>
+      {% if h.relation %}<p class="sim-rel">{{ T(h.relation) }}</p>{% endif %}
+      {% if h.summary and not h.summary_is_title %}<p class="sim-sum">{{ T(h.summary[:200]) }}</p>{% endif %}
+      <div class="sim-why">{% for w in h.why %}<span data-en="{{ w.en }}" data-zh="{{ w.zh }}"></span>{% endfor %}</div>
+    </div>
+    {% else %}
+    <div class="sim"><span class="sim-sum" data-en="Nothing of the same kind found yet." data-zh="还没有找到同类项目。"></span></div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
 <!-- ============================ tracks ============================ -->
 {% if tracks %}
 <section class="view" id="view-tracks" hidden>
@@ -345,7 +377,7 @@ function applyLang(){
 }
 
 // ---- views ----
-const VIEWS=['overview','feed','trends','tracks'].filter(v=>document.getElementById('view-'+v));
+const VIEWS=['overview','feed','trends','discover','tracks'].filter(v=>document.getElementById('view-'+v));
 function show(name, push){
   if(!VIEWS.includes(name)) name='overview';
   VIEWS.forEach(v=>{ document.getElementById('view-'+v).hidden = v!==name; });
@@ -499,7 +531,8 @@ async function copyText(text){
 $$('button.act').forEach(b=>b.addEventListener('click', async e=>{
   e.preventDefault();
   const tr=b.closest('tr'), zh=state.lang==='zh';
-  if(API){
+  // Finding similar projects takes a minute of API calls: always a command to run.
+  if(API && b.dataset.cmd!=='discover'){
     try{
       if(b.dataset.cmd==='note'){
         const cur=(tr.querySelector('.note')||{}).textContent||'';

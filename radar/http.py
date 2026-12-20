@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -19,6 +20,11 @@ log = logging.getLogger("radar.http")
 
 USER_AGENT = "radar/0.1 (+https://github.com/topics/project-discovery)"
 GITHUB_API = "https://api.github.com"
+# GitHub's search API allows 30 requests a minute. Every caller shares that
+# budget, so the pacing lives here rather than in each of them: the topic
+# queries alone are forty requests, and unpaced they lost eight to a 403.
+SEARCH_INTERVAL = 2.1
+_sleep = time.sleep              # replaced in tests
 
 
 class Http:
@@ -26,6 +32,8 @@ class Http:
         self.cache_dir = cache_dir
         self.ttl = ttl
         self.token = token
+        self._search_lock = threading.Lock()
+        self._last_search = 0.0
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         retry = Retry(
@@ -35,6 +43,13 @@ class Http:
         )
         self.session.mount("https://", HTTPAdapter(max_retries=retry, pool_maxsize=16))
         self.session.mount("http://", HTTPAdapter(max_retries=retry))
+
+    def _pace_search(self) -> None:
+        with self._search_lock:
+            wait = SEARCH_INTERVAL - (time.monotonic() - self._last_search)
+            if wait > 0:
+                _sleep(wait)
+            self._last_search = time.monotonic()
 
     # -- cache -----------------------------------------------------------
     def _cache_file(self, url: str, headers: dict | None) -> Path:
@@ -61,11 +76,29 @@ class Http:
                 resp.url = url
                 resp.headers["X-Radar-Cache"] = "hit"
                 return resp
-        try:
-            resp = self.session.get(url, headers=headers, timeout=30)
-        except requests.RequestException as exc:
-            log.warning("GET %s failed: %s", url, exc)
-            return None
+        searching = "api.github.com/search/" in url
+        for attempt in (1, 2):
+            if searching:
+                self._pace_search()
+            try:
+                resp = self.session.get(url, headers=headers, timeout=30)
+            except requests.RequestException as exc:
+                log.warning("GET %s failed: %s", url, exc)
+                return None
+            if (searching and attempt == 1 and resp.status_code in (403, 429)
+                    and "rate limit" in resp.text.lower()):
+                # Over the search quota anyway (another tool on the same token,
+                # or a burst before pacing existed). The answer says when the
+                # window reopens; waiting costs a minute, skipping costs data.
+                try:
+                    wait = float(resp.headers.get("X-RateLimit-Reset", 0)) - time.time()
+                except ValueError:
+                    wait = 0
+                wait = min(max(wait, 5.0) + 1.0, 70.0)
+                log.info("GitHub search quota used up, waiting %.0fs", wait)
+                _sleep(wait)
+                continue
+            break
         if resp.status_code >= 400:
             (log.debug if quiet and resp.status_code < 500 else log.warning)("GET %s -> %s %s", url, resp.status_code, resp.text[:180])
             return None

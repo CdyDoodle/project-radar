@@ -397,6 +397,38 @@ recheck_days = 14
 search_github = true
 search_arxiv = true
 
+[discover]
+# `radar discover owner/repo` makes a project a seed and looks for more of its
+# kind: what its recent stargazers also starred, repos sharing its specific
+# tags, searches Claude writes after reading it, and look-alikes already in
+# radar. Claude then reads the shortlist and keeps the real relatives.
+enabled = true
+# Items you save become seeds too.
+seed_saved = true
+# How many of the seed's most recent stargazers to read, and how many of each
+# one's latest stars. About one API call per stargazer, cached for a week.
+stargazers = 100
+per_user = 100
+# Candidates Claude reads, and how many survivors the page keeps per seed.
+shortlist = 40
+show = 20
+# `radar run` rechecks a seed after this many days.
+recheck_days = 7
+effort = "medium"
+
+[labels]
+# Themes come from patterns (radar/themes.py), which find a mention rather
+# than a subject. For the items the page can show, Claude says what each one
+# is about, once; the answer is stored and wins over the patterns.
+enabled = true
+# The pool the feed is drawn from, plus the best `per_topic` of each topic lane.
+top = 500
+per_topic = 80
+per_call = 50
+effort = "low"
+# Labels older than this are redone.
+ttl_days = 180
+
 [observe]
 # After the cards, Claude reads the whole run -- what is new, what is still
 # climbing, and the counts behind the Shifts page -- and writes a few
